@@ -7,7 +7,7 @@ Raspberry Pi (ip link / NetworkManager, BlueZ, a CLI in /usr/local/bin) are
 replaced, here and in da_ble.py.
 
     da_openwrt.py wifi IFACE 2g|5g
-    da_openwrt.py ble                          ESP32-H2/C6 receiver on USB
+    da_openwrt.py ble                          ESP32-H2/C5/C6 receiver on USB
     da_openwrt.py enroll NODE_ID [LAT LON]     enrollment token on stdin
 """
 import os

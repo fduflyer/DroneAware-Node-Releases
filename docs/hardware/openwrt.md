@@ -4,8 +4,8 @@ Turn an OpenWrt router into a DroneAware node, with no Raspberry Pi:
 
 - **WiFi Remote ID** with the router's own radios: one stays on channel 6
   (2.4 GHz), the other on channel 149 (5 GHz).
-- **Bluetooth Remote ID** with an ESP32-H2 or ESP32-C6 board plugged into the
-  router's USB port.
+- **Bluetooth Remote ID** with an ESP32-H2, ESP32-C5 or ESP32-C6 board plugged
+  into the router's USB port.
 
 The router runs the same `wifi_feeder.py` and `ble_feeder.py` as every other node,
 unmodified. Small adapters ([`openwrt/`](../../openwrt/)) replace the few functions
@@ -34,8 +34,9 @@ or give up only one of the two radios: the installer asks for each.
 - About 20 MB free on the overlay for Python (`df -h /overlay`)
 - Radios whose driver supports monitor mode (`iw list | grep monitor`)
 - For 5 GHz, a country where channel 149 is allowed
-- For Bluetooth, a USB port and an ESP32-H2 or ESP32-C6 board whose USB connector
-  is wired to the chip's own USB (such as the "SuperMini" boards)
+- For Bluetooth, a USB port and an ESP32-H2, ESP32-C5 or ESP32-C6 board whose USB
+  connector is wired to the chip's own USB (see
+  [Choosing a board](#choosing-a-board))
 
 ### Tested hardware
 
@@ -47,8 +48,26 @@ On that router the two feeders use about 27 MB of RAM each and under 5 % of one
 CPU core in total. Got another model working? Please add a row.
 
 Bluetooth was tested on that router with an ESP32-H2 SuperMini and a Potensic Remote
-ID module, received on both Bluetooth 4 and Bluetooth 5 Long Range. The firmware also
-builds for the ESP32-C6, which has not been tried on a real board yet.
+ID module, received on both Bluetooth 4 and Bluetooth 5 Long Range. **It is the only
+board tested on real hardware so far.** For the ESP32-C5 and ESP32-C6 the firmware is
+only known to compile.
+
+### Choosing a board
+
+| Chip | Example board | Antenna | Status |
+|---|---|---|---|
+| ESP32-H2 | ESP32-H2 SuperMini | On board | Tested |
+| ESP32-C5 | Seeed Studio XIAO ESP32-C5 | External (U.FL), **must be connected** | Compiles, not tested |
+| ESP32-C6 | Seeed Studio XIAO ESP32-C6 | On board | Compiles, not tested |
+
+- The XIAO ESP32-C5 is the board recommended in DroneAware's standalone ESP32-C5
+  guide. It has no on-board antenna and nothing to configure: connect the antenna to
+  the U.FL connector. The firmware needs chip revision v1.0 or later.
+- The XIAO ESP32-C6 also has a U.FL connector, but it is selected by GPIO. This
+  firmware does not do that, so the on-board antenna is used.
+
+WiFi stays off on the ESP32-C5 and C6: the board only listens to Bluetooth, and the
+router's radios handle WiFi.
 
 ## Prepare the Bluetooth receiver
 
@@ -59,9 +78,12 @@ and the board plugged in:
 ```sh
 git clone https://github.com/fduflyer/DroneAware-Node-Releases.git
 cd DroneAware-Node-Releases/openwrt/esp32-ble
-idf.py set-target esp32h2        # or esp32c6
+idf.py set-target esp32h2        # or esp32c5, esp32c6
 idf.py build flash
 ```
+
+`set-target` must match the chip on the board. If the board is not found, hold its BOOT
+button while plugging it in, then run `idf.py flash` again.
 
 Then plug the board into the router. The firmware only listens. It passes on Remote
 ID (service UUID 0xFFFA) and nothing else: other Bluetooth advertisements are counted,

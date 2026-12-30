@@ -1,5 +1,5 @@
 /*
- * DroneAware Bluetooth receiver for ESP32-H2 / ESP32-C6.
+ * DroneAware Bluetooth receiver for ESP32-H2 / ESP32-C5 / ESP32-C6.
  *
  * Listens passively for Remote ID on Bluetooth 4 (legacy, 1M PHY) and Bluetooth 5
  * Long Range (extended, coded PHY), and writes it to the chip's USB serial port.
@@ -33,10 +33,12 @@
 
 #if CONFIG_IDF_TARGET_ESP32H2
 #define CHIP "esp32-h2"
+#elif CONFIG_IDF_TARGET_ESP32C5
+#define CHIP "esp32-c5"
 #elif CONFIG_IDF_TARGET_ESP32C6
 #define CHIP "esp32-c6"
 #else
-#error "Supported targets: esp32h2, esp32c6"
+#error "Supported targets: esp32h2, esp32c5, esp32c6"
 #endif
 
 static const char *TAG = "rid";

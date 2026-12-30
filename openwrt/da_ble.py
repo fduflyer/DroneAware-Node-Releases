@@ -1,4 +1,4 @@
-"""Feed DroneAware's ble_feeder.py from an ESP32-H2/C6 on USB.
+"""Feed DroneAware's ble_feeder.py from an ESP32-H2/C5/C6 on USB.
 
 ble_feeder.py is used unmodified. It expects BlueZ through the `bleak` package;
 here a small stand-in for `bleak` hands it what the ESP32 receiver hears (see

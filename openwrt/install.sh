@@ -1,6 +1,6 @@
 #!/bin/sh
 # DroneAware node installer for OpenWrt routers: WiFi with the router's radios,
-# Bluetooth with an ESP32-H2 or ESP32-C6 on USB.
+# Bluetooth with an ESP32-H2, ESP32-C5 or ESP32-C6 on USB.
 #
 #   sh install.sh              install, or update an installed node
 #   sh install.sh --uninstall  remove it
@@ -230,7 +230,7 @@ setup_ble() {
 		if yes_no "Use the $chip on USB for Bluetooth Remote ID?"; then BLE_ENABLED=1; fi
 	else
 		warn "No Bluetooth receiver found, so drones that only use Bluetooth will be missed."
-		warn "To add an ESP32-H2 or C6 later, plug it in and run this installer again."
+		warn "To add an ESP32-H2, C5 or C6 later, plug it in and run this installer again."
 	fi
 }
 
@@ -299,7 +299,7 @@ write_config() {
 		DRONEAWARE_LOG_MAX_BYTES=1000000
 		DRONEAWARE_LOCAL_BUFFER_MAX_BYTES=1000000
 		DRONEAWARE_BUFFER_MAX_BYTES=5000000
-		# Bluetooth receiver (ESP32-H2/C6). BLE_PORT: auto, or a device such as /dev/ttyACM0.
+		# Bluetooth receiver (ESP32-H2/C5/C6). BLE_PORT: auto, or a device such as /dev/ttyACM0.
 		BLE_ENABLED=$BLE_ENABLED
 		BLE_PORT=$BLE_PORT
 	EOF
