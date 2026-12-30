@@ -1,5 +1,6 @@
 #!/bin/sh
-# DroneAware WiFi feeder installer for OpenWrt routers.
+# DroneAware node installer for OpenWrt routers: WiFi with the router's radios,
+# Bluetooth with an ESP32-H2 or ESP32-C6 on USB.
 #
 #   sh install.sh              install, or update an installed node
 #   sh install.sh --uninstall  remove it
@@ -17,6 +18,9 @@ export SERVER_URL="${SERVER_URL:-https://api.droneaware.io/api}"
 export SERVER_FALLBACK_URL="${SERVER_FALLBACK_URL:-https://detent.network/api}"
 IFACE_2G=""
 IFACE_5G=""
+BLE_ENABLED=0
+BLE_PORT="${BLE_PORT:-auto}"
+export BLE_PORT
 TMP=""
 
 info() { echo "  + $*"; }
@@ -75,7 +79,7 @@ fetch_files() {
 		case "$REF" in v[0-9]*) VERSION="$REF" ;; *) VERSION=dev ;; esac
 		info "Downloading DroneAware $REF"
 	fi
-	for f in install.sh wifi_feeder.py spool.py openwrt/da_openwrt.py openwrt/droneaware.init; do
+	for f in install.sh wifi_feeder.py ble_feeder.py spool.py openwrt/da_openwrt.py openwrt/da_ble.py openwrt/droneaware.init; do
 		fetch "$f" "$TMP/$(basename "$f")" ||
 			fatal "Cannot get $f from ${REF:-the checkout}. If this release predates OpenWrt support, try: DA_REF=main sh install.sh"
 	done
@@ -99,6 +103,12 @@ accept_terms() {
 }
 
 install_packages() {
+	# USB serial driver, for the Bluetooth receiver.
+	if [ -d /sys/bus/usb ] && [ ! -d /sys/module/cdc_acm ]; then
+		if command -v apk >/dev/null; then apk update && apk add kmod-usb-acm
+		else opkg update && opkg install kmod-usb-acm; fi >/dev/null 2>&1 ||
+			warn "Cannot install kmod-usb-acm: a USB Bluetooth receiver will not work."
+	fi
 	if command -v iw >/dev/null && python3 -c 'import ctypes, logging, requests, serial, ssl, uuid' 2>/dev/null; then
 		info "Python packages already installed"
 		return
@@ -118,12 +128,14 @@ install_packages() {
 
 install_files() {
 	mkdir -p "$DIR" /etc/droneaware
-	cp "$TMP/wifi_feeder.py" "$TMP/spool.py" "$TMP/da_openwrt.py" "$DIR/"
+	cp "$TMP/wifi_feeder.py" "$TMP/ble_feeder.py" "$TMP/spool.py" \
+		"$TMP/da_openwrt.py" "$TMP/da_ble.py" "$DIR/"
 	cp "$TMP/droneaware.init" "$INIT"
 	chmod 755 "$INIT"
 	echo "$VERSION" > "$DIR/version"
-	(cd "$DIR" && python3 -c 'import da_openwrt; da_openwrt.load()' >/dev/null 2>"$TMP/import.log") ||
-		{ tail -n 5 "$TMP/import.log"; fatal "The feeder does not load on this router."; }
+	(cd "$DIR" && python3 -c 'import da_openwrt; da_openwrt.load_wifi()' &&
+		python3 -c 'import da_openwrt; da_openwrt.load_ble()') >/dev/null 2>"$TMP/import.log" ||
+		{ tail -n 5 "$TMP/import.log"; fatal "The feeders do not load on this router."; }
 	# Keep the node credential and settings across a sysupgrade. Packages are
 	# not kept, so the installer has to be run again after one.
 	mkdir -p /lib/upgrade/keep.d
@@ -209,7 +221,17 @@ setup_radios() {
 	echo "  over Ethernet, or you may lose this session."
 	setup_radio 2g 6 && IFACE_2G=da-mon2g
 	setup_radio 5g 149 && IFACE_5G=da-mon5g
-	[ -n "$IFACE_2G$IFACE_5G" ] || fatal "No radio to listen with: nothing to run."
+}
+
+setup_ble() {
+	[ "$BLE_ENABLED" != 1 ] || return 0
+	echo
+	if chip=$(python3 "$DIR/da_ble.py" 2>/dev/null); then
+		if yes_no "Use the $chip on USB for Bluetooth Remote ID?"; then BLE_ENABLED=1; fi
+	else
+		warn "No Bluetooth receiver found, so drones that only use Bluetooth will be missed."
+		warn "To add an ESP32-H2 or C6 later, plug it in and run this installer again."
+	fi
 }
 
 # --- Node --------------------------------------------------------------------
@@ -277,6 +299,9 @@ write_config() {
 		DRONEAWARE_LOG_MAX_BYTES=1000000
 		DRONEAWARE_LOCAL_BUFFER_MAX_BYTES=1000000
 		DRONEAWARE_BUFFER_MAX_BYTES=5000000
+		# Bluetooth receiver (ESP32-H2/C6). BLE_PORT: auto, or a device such as /dev/ttyACM0.
+		BLE_ENABLED=$BLE_ENABLED
+		BLE_PORT=$BLE_PORT
 	EOF
 }
 
@@ -288,7 +313,8 @@ uninstall() {
 	yes_no "Remove DroneAware from this router?" || exit 0
 	if [ -x "$INIT" ]; then "$INIT" stop; "$INIT" disable; fi
 	rm -f /etc/init.d/droneaware /lib/upgrade/keep.d/droneaware
-	rm -f /opt/droneaware/wifi_feeder.py /opt/droneaware/spool.py \
+	rm -f /opt/droneaware/wifi_feeder.py /opt/droneaware/ble_feeder.py \
+		/opt/droneaware/spool.py /opt/droneaware/da_ble.py \
 		/opt/droneaware/da_openwrt.py /opt/droneaware/version /opt/droneaware/config.env
 	rm -rf /opt/droneaware/__pycache__ /tmp/droneaware
 	rmdir /opt/droneaware 2>/dev/null
@@ -326,11 +352,19 @@ if [ -s "$TOKEN" ] && [ -n "$NODE_ID" ]; then
 	info "Updating node $NODE_ID; its settings are kept"
 	install_packages
 	install_files
+	BLE_ENABLED=$(config_value BLE_ENABLED)
+	if [ "$BLE_ENABLED" != 1 ]; then
+		setup_ble
+		sed -i "s/^BLE_ENABLED=.*/BLE_ENABLED=${BLE_ENABLED:-0}/" "$DIR/config.env"
+	fi
 else
 	accept_terms
 	install_packages
 	install_files
 	setup_radios
+	setup_ble
+	[ -n "$IFACE_2G$IFACE_5G" ] || [ "$BLE_ENABLED" = 1 ] ||
+		fatal "Nothing to listen with: no WiFi radio and no Bluetooth receiver."
 	[ -s "$TOKEN" ] && warn "Existing credential in $TOKEN will be replaced."
 	enroll
 	write_config
@@ -339,4 +373,4 @@ fi
 "$INIT" restart
 echo
 info "DroneAware is running. Within two minutes this should show HTTP 200:"
-echo "      grep OpenWrt /var/log/droneaware_wifi.log"
+echo "      grep OpenWrt /var/log/droneaware_*.log"

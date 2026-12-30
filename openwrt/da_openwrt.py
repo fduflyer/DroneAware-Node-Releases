@@ -1,11 +1,13 @@
 #!/usr/bin/python3
-"""Run DroneAware's WiFi feeder on an OpenWrt router.
+"""Run DroneAware's feeders on an OpenWrt router.
 
-wifi_feeder.py is used unmodified: capture, decoding, spool, pacing and upload
-are the ones every node runs. Only the functions that assume a Raspberry Pi
-(ip link / NetworkManager, a CLI in /usr/local/bin) are replaced here.
+wifi_feeder.py and ble_feeder.py are used unmodified: capture, decoding, spool,
+pacing and upload are the ones every node runs. Only the functions that assume a
+Raspberry Pi (ip link / NetworkManager, BlueZ, a CLI in /usr/local/bin) are
+replaced, here and in da_ble.py.
 
-    da_openwrt.py run IFACE 2g|5g
+    da_openwrt.py wifi IFACE 2g|5g
+    da_openwrt.py ble                          ESP32-H2/C6 receiver on USB
     da_openwrt.py enroll NODE_ID [LAT LON]     enrollment token on stdin
 """
 import os
@@ -34,14 +36,10 @@ def set_channel(iface, channel):
                    check=False, capture_output=True)
 
 
-def load():
-    import wifi_feeder as feeder
-    feeder.set_monitor_mode = monitor_ready
-    feeder.restore_managed_mode = lambda iface: None
-    feeder.set_channel = set_channel
+def patch_common(feeder):
     feeder._check_cli_freshness = lambda: None
 
-    # The feeder does not look at heartbeat replies, so a rejected credential
+    # The feeders do not look at heartbeat replies, so a rejected credential
     # would be silent. There is no `droneaware status` here: log each change.
     original_post, last = feeder.requests.post, {}
 
@@ -56,13 +54,40 @@ def load():
     return feeder
 
 
-def run(iface, band):
-    sys.argv = ["wifi_feeder.py", "--iface", iface, "--band", band,
-                "--node-id", os.environ["NODE_ID"],
-                "--server", os.environ["SERVER_URL"],
-                "--batch-size", os.environ.get("BATCH_SIZE", "200"),
-                "--flush-interval", os.environ.get("FLUSH_INTERVAL", "5.0")]
-    load().main()
+def load_wifi():
+    import wifi_feeder as feeder
+    feeder.set_monitor_mode = monitor_ready
+    feeder.restore_managed_mode = lambda iface: None
+    feeder.set_channel = set_channel
+    return patch_common(feeder)
+
+
+def load_ble():
+    import da_ble
+    receiver = da_ble.Receiver()
+    da_ble.install(receiver)
+    import ble_feeder as feeder
+    da_ble.adapt(feeder, receiver)
+    return patch_common(feeder), receiver
+
+
+def common_args():
+    return ["--node-id", os.environ["NODE_ID"],
+            "--server", os.environ["SERVER_URL"],
+            "--batch-size", os.environ.get("BATCH_SIZE", "200"),
+            "--flush-interval", os.environ.get("FLUSH_INTERVAL", "5.0")]
+
+
+def wifi(iface, band):
+    sys.argv = ["wifi_feeder.py", "--iface", iface, "--band", band] + common_args()
+    load_wifi().main()
+
+
+def ble():
+    sys.argv = ["ble_feeder.py", "--adapter", "esp32"] + common_args()
+    feeder, receiver = load_ble()
+    receiver.start()
+    feeder.main()
 
 
 def enroll(node_id, lat=None, lon=None):
@@ -106,7 +131,7 @@ def enroll(node_id, lat=None, lon=None):
 
 
 if __name__ == "__main__":
-    command = {"run": run, "enroll": enroll}.get((sys.argv + [""])[1])
+    command = {"wifi": wifi, "ble": ble, "enroll": enroll}.get((sys.argv + [""])[1])
     if command is None:
         sys.exit(__doc__)
     sys.exit(command(*sys.argv[2:]))

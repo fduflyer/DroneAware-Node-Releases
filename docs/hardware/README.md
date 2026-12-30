@@ -16,7 +16,7 @@ that baseline.
 | Alfa AWUS036ACH (USB-C) | RTL8812AU | [Setup Guide](AWUS036ACH.md) | AndyVickers |
 | Brostrend AX900 Linux (USB-A) | AIC8800D80  | [Setup Guide](BrosTrendAX7PL.md) | Jeroen Goudeseune |
 | Existing FlightAware / ADS-B Pi | Various | [Upgrade Guide](flightaware-upgrade.md) | DroneAware Community |
-| OpenWrt router, WiFi only (ASUS RT-AX53U) | MT7915 | [Setup Guide](openwrt.md) | francois-baptiste |
+| OpenWrt router (ASUS RT-AX53U) | MT7915, ESP32-H2/C6 for Bluetooth | [Setup Guide](openwrt.md) | francois-baptiste |
 
 ## Adding a Guide
 
