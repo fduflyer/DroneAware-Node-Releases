@@ -46,8 +46,9 @@ or give up only one of the two radios: the installer asks for each.
 On that router the two feeders use about 27 MB of RAM each and under 5 % of one
 CPU core in total. Got another model working? Please add a row.
 
-The Bluetooth receiver is **new**: the firmware builds for both chips and the whole
-chain was tested with a simulated receiver, but not yet with a real board on the air.
+Bluetooth was tested on that router with an ESP32-H2 SuperMini and a Potensic Remote
+ID module, received on both Bluetooth 4 and Bluetooth 5 Long Range. The firmware also
+builds for the ESP32-C6, which has not been tried on a real board yet.
 
 ## Prepare the Bluetooth receiver
 
