@@ -1390,7 +1390,7 @@ def decode_rid_message(raw_bytes: bytes) -> dict | None:
     elif msg_type == 0x1:
         result.update(parse_location(raw_bytes))
     elif msg_type == 0x3:
-        result.update(parse_self_id(decode_bytes))
+        result.update(parse_self_id(raw_bytes))
     elif msg_type == 0x4:
         result.update(parse_system_msg(raw_bytes))
         # Observed locally, never forwarded — the only absolute, GPS-derived
