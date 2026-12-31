@@ -43,8 +43,9 @@ or give up only one of the two radios: the installer asks for each.
 | Router | Chipset | OpenWrt | 2.4 GHz | 5 GHz |
 |---|---|---|---|---|
 | ASUS RT-AX53U | MT7621 / MT7915 (mt76) | 24.10.8 | Yes | Yes |
+| Linksys EA6350 v3 | IPQ4019 (ath10k-ct) | 25.12.7 | Yes | Yes, few frames seen on channel 149 |
 
-On that router the two feeders use about 27 MB of RAM each and under 5 % of one
+On the ASUS the two feeders use about 27 MB of RAM each and under 5 % of one
 CPU core in total. Got another model working? Please add a row.
 
 Bluetooth was tested on that router with an ESP32-H2 SuperMini and a Potensic Remote
