@@ -150,6 +150,10 @@ sections() { # type
 
 wifi_reload() { wifi reload >/dev/null 2>&1; }
 
+# A reload leaves the monitor interface running when the radio has nothing else
+# to run, so going back to the previous settings takes a full stop and start.
+wifi_restart() { wifi down "$@"; wifi up "$@"; } >/dev/null 2>&1
+
 monitor_up() { # interface channel
 	for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
 		sleep 1
@@ -210,7 +214,7 @@ setup_radio() { # band channel -> 0 when the radio is capturing
 		return 0
 	fi
 	cat "$TMP/wireless.before" > /etc/config/wireless
-	wifi_reload
+	wifi_restart "$radio"
 	warn "$radio cannot monitor channel $channel (driver or country limit). Its previous settings are back."
 	return 1
 }
@@ -323,7 +327,7 @@ uninstall() {
 		echo "  Restoring them also undoes any wireless change made since."
 		if yes_no "Restore them now?"; then
 			cat "$BACKUP" > /etc/config/wireless && rm -f /etc/config/wireless.droneaware-bak
-			wifi_reload
+			wifi_restart
 		fi
 	fi
 	if [ -f "$TOKEN" ] && yes_no "Delete the node credential (enrolling again needs a new token)?"; then
