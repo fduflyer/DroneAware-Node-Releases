@@ -48,7 +48,7 @@ or give up only one of the two radios: the installer asks for each.
 On the ASUS the two feeders use about 27 MB of RAM each and under 5 % of one
 CPU core in total. Got another model working? Please add a row.
 
-Bluetooth was tested on that router with an ESP32-H2 SuperMini and a Potensic Remote
+Bluetooth was tested on both routers with an ESP32-H2 SuperMini and a Potensic Remote
 ID module, received on both Bluetooth 4 and Bluetooth 5 Long Range. **It is the only
 board tested on real hardware so far.** For the ESP32-C5 and ESP32-C6 the firmware is
 only known to compile.
