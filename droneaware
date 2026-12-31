@@ -2,9 +2,40 @@
 # DroneAware Node CLI
 # Usage: sudo droneaware <command>
 
-GITHUB_REPO="fduflyer/DroneAware-Node-Releases"
 INSTALL_DIR="/opt/droneaware"
 VERSION_FILE="${INSTALL_DIR}/version"
+
+# Where releases are published, in the order they are tried. The project is
+# moving to the first name; until it has, that name does not exist and every
+# check falls through to the second, so nothing changes for a node. Listing
+# the new name BEFORE the move is the point: a node that already looks there
+# keeps updating across the move without anyone touching it.
+#
+# DRONEAWARE_RELEASE_REPOS (space-separated owner/name) replaces the list, so
+# the move can be rehearsed against a scratch repository.
+RELEASE_REPOS=("detent-network/droneaware-pi-node" "fduflyer/DroneAware-Node-Releases")
+if [[ -n "${DRONEAWARE_RELEASE_REPOS:-}" ]]; then
+    read -r -a RELEASE_REPOS <<< "$DRONEAWARE_RELEASE_REPOS"
+fi
+# The repository this node last found its release in. Kept so the downloads
+# made outside `update` (refresh's self-heal, install-webui) ask the same
+# place the installed version came from.
+RELEASE_SOURCE_FILE="${INSTALL_DIR}/release_source"
+
+_valid_repo() { [[ "$1" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; }
+
+# Default to the last entry: the name that has always worked, and one GitHub
+# keeps redirecting after a move. Use the recorded source only if it is still
+# one of the names this CLI knows, so a damaged file cannot point a download
+# somewhere else.
+GITHUB_REPO="${RELEASE_REPOS[${#RELEASE_REPOS[@]}-1]}"
+if [[ -r "$RELEASE_SOURCE_FILE" ]]; then
+    _recorded=$(head -n1 "$RELEASE_SOURCE_FILE" 2>/dev/null | tr -d '[:space:]')
+    for _r in "${RELEASE_REPOS[@]}"; do
+        [[ "$_r" == "$_recorded" ]] && GITHUB_REPO="$_recorded"
+    done
+    unset _recorded _r
+fi
 # Where the non-binary release assets live on a node — the same paths install.sh
 # writes. Named so the unit-file sync can be exercised against a temp tree.
 SYSTEMD_UNIT_DIR="/etc/systemd/system"
@@ -1943,8 +1974,13 @@ cmd_update() {
     CURRENT=$(cat "$VERSION_FILE" 2>/dev/null || echo "unknown")
     echo "  Checking latest release..."
 
-    # Selection rules: see _latest_release.
-    LATEST=$(_latest_release)
+    # Selection rules: see _find_release. It also says WHICH repository the
+    # release was found in, and everything below downloads from that one, so
+    # a version from one location is never paired with files from another.
+    local _found
+    _found=$(_find_release)
+    LATEST="${_found%% *}"
+    [[ "$_found" == *" "* ]] && GITHUB_REPO="${_found#* }"
 
     if [[ -z "$LATEST" ]]; then
         if [[ "${DRONEAWARE_ALLOW_PRERELEASE:-0}" == "1" ]]; then
@@ -1958,12 +1994,14 @@ cmd_update() {
 
     echo "  Installed : ${CURRENT}"
     echo "  Latest    : ${LATEST}"
+    echo "  Source    : github.com/${GITHUB_REPO}"
     echo ""
 
     BASE="https://github.com/${GITHUB_REPO}/releases/download/${LATEST}"
 
     if [[ "$CURRENT" == "$LATEST" ]]; then
         info "Already up to date."
+        echo "$GITHUB_REPO" > "$RELEASE_SOURCE_FILE" 2>/dev/null || true
         # Nothing to install, but still repair anything missing. The
         # re-exec of `refresh` that normally does this is skipped on the
         # up-to-date path, because we return before reaching it.
@@ -2123,6 +2161,9 @@ cmd_update() {
     rm -f /tmp/da_ble_feeder /tmp/da_wifi_feeder /tmp/da_web_ui /tmp/da_cli \
           /tmp/da_wifi_svc /tmp/da_ble_svc /tmp/da_wifi_2g_svc /tmp/da_wifi_5g_svc
     echo "$LATEST" > "$VERSION_FILE"
+    # Written with the version, before the new CLI is re-executed below, so
+    # its refresh downloads from the place this release came from.
+    echo "$GITHUB_REPO" > "$RELEASE_SOURCE_FILE" 2>/dev/null || true
 
     # Nodes installed before v1.0.19 have service files pointing to /usr/local/bin/.
     # Symlink both paths to /opt/droneaware/ so the correct binary runs regardless
@@ -2284,9 +2325,29 @@ PY
 #
 # To validate a release candidate on a test node, opt in explicitly:
 #     sudo droneaware update --prerelease
-_latest_release() {
-    curl -sf "$@" "https://api.github.com/repos/${GITHUB_REPO}/releases" \
-        | ALLOW_PRE="${DRONEAWARE_ALLOW_PRERELEASE:-0}" python3 -c '
+#
+# Each repository in RELEASE_REPOS is asked in turn, and the first one that
+# offers a usable release wins. "Usable" is judged on the answer, not on the
+# HTTP status: a name that does not exist yet (404), one that exists but holds
+# no releases, and one that answers with something that is not a release list
+# all mean "try the next". -L matters for the old name after a move — GitHub
+# answers its API path with a 301, and without -L that redirect body was read
+# as "no releases" and `update` failed on every node.
+#
+# Prints "<tag> <owner/name>".
+_find_release() {
+    local repo body rc tag
+    for repo in "${RELEASE_REPOS[@]}"; do
+        _valid_repo "$repo" || continue
+        body=$(curl -sfL "$@" "https://api.github.com/repos/${repo}/releases")
+        rc=$?
+        # Could not resolve, connect, or finish in time. Every name lives on
+        # the same host, so asking for the next one only doubles the wait an
+        # offline node sits through.
+        case "$rc" in 6|7|28|35) return 1 ;; esac
+        [[ "$rc" -eq 0 ]] || continue
+        tag=$(printf '%s' "$body" \
+            | ALLOW_PRE="${DRONEAWARE_ALLOW_PRERELEASE:-0}" python3 -c '
 import json, os, sys
 allow_pre = os.environ.get("ALLOW_PRE") == "1"
 try:
@@ -2309,7 +2370,20 @@ for r in releases:
 if candidates:
     candidates.sort(reverse=True)
     print(candidates[0][1])
-' 2>/dev/null
+' 2>/dev/null)
+        if [[ -n "$tag" ]]; then
+            echo "$tag $repo"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# The tag alone, for callers that only need to know what is newest.
+_latest_release() {
+    local found
+    found=$(_find_release "$@") || return 1
+    echo "${found%% *}"
 }
 
 # True when release $1 is newer than release $2. A -devN build sorts below the
@@ -2376,6 +2450,11 @@ cmd_status() {
         elif _version_newer "$ver" "$latest"; then
             echo "             (ahead of the latest release, ${latest})"
         fi
+    fi
+    # Only once an update has recorded it. Shown so an operator, and anyone
+    # helping them, can tell which location this node last updated from.
+    if [[ -s "$RELEASE_SOURCE_FILE" ]]; then
+        echo "  Updates  : github.com/$(head -n1 "$RELEASE_SOURCE_FILE" | tr -d '[:space:]')"
     fi
     echo "  Node ID  : $(_cfg_get "${INSTALL_DIR}/config.env" NODE_ID unknown)"
     # Only worth a line when it is NOT the primary: an operator asking "why is
