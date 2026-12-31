@@ -1,0 +1,2 @@
+# Bluetooth only: WiFi is never started, so there is nothing to coexist with.
+CONFIG_ESP_COEX_SW_COEXIST_ENABLE=n
