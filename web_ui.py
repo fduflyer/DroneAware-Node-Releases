@@ -68,6 +68,7 @@ import tempfile
 
 import spool
 import threading
+import urllib.error
 import urllib.request
 
 import requests
@@ -1617,8 +1618,15 @@ def _read_first_line(path: str) -> str:
 # call — so it is done here in Python rather than shelling out. Only APPLYING
 # an update needs root, and that goes through the CLI via the narrow sudoers
 # rule in /etc/sudoers.d/droneaware-webui.
-GITHUB_RELEASES_API = (
-    "https://api.github.com/repos/fduflyer/DroneAware-Node-Releases/releases")
+# Tried in order, same list and same reasoning as RELEASE_REPOS in the CLI:
+# the project is moving to the first name, which does not exist until it has,
+# so until then every check falls through to the second. Keep the two lists
+# identical — the Install button runs the CLI, and it must find the release
+# this check offered.
+RELEASE_REPOS = (
+    "detent-network/droneaware-pi-node",
+    "fduflyer/DroneAware-Node-Releases",
+)
 VERSION_FILE = INSTALLED_VERSION_PATH
 
 # Unauthenticated GitHub allows 60 requests/hour per IP. Cache so a panel
@@ -1666,32 +1674,53 @@ def api_update_check():
     if fresh and cached:
         return jsonify({**cached, "current": current, "cached": True})
 
-    try:
-        req = urllib.request.Request(
-            GITHUB_RELEASES_API,
-            headers={"Accept": "application/vnd.github+json",
-                     "User-Agent": "droneaware-node"})
-        with urllib.request.urlopen(req, timeout=8) as r:
-            releases = json.load(r)
-    except Exception as e:
-        # Offline is the normal case for a deployed node, not an error worth
-        # shouting about — the panel just says it could not check.
+    latest, source, reachable, detail = None, None, False, ""
+    for repo in RELEASE_REPOS:
+        try:
+            req = urllib.request.Request(
+                f"https://api.github.com/repos/{repo}/releases",
+                headers={"Accept": "application/vnd.github+json",
+                         "User-Agent": "droneaware-node"})
+            with urllib.request.urlopen(req, timeout=8) as r:
+                releases = json.load(r)
+        except urllib.error.HTTPError as e:
+            # GitHub answered, just not with releases — a name that does not
+            # exist yet is a 404. That is "try the next". If no name gives a
+            # release list at all (rate-limited, say), the check is reported
+            # as not made, as it always was, and not remembered.
+            detail = f"{repo}: HTTP {e.code}"
+            continue
+        except Exception as e:
+            # Could not reach GitHub at all. Every name is on the same host,
+            # so the next one would only repeat the wait. Offline is the
+            # normal case for a deployed node, not an error worth shouting
+            # about — the panel just says it could not check.
+            detail = str(e)
+            break
+        reachable = True
+        if not isinstance(releases, list):
+            continue
+        for rel in releases:
+            if not isinstance(rel, dict):
+                continue
+            if rel.get("draft") or rel.get("prerelease"):
+                continue
+            # Installer-only releases carry no binaries and must not be offered.
+            if not any((a or {}).get("name") == "wifi_feeder"
+                       for a in (rel.get("assets") or [])):
+                continue
+            latest = rel.get("tag_name")
+            break
+        if latest:
+            source = repo
+            break
+
+    if not reachable:
         return jsonify({"current": current, "latest": None,
                         "available": False, "reachable": False,
-                        "detail": str(e)})
+                        "detail": detail})
 
-    latest = None
-    for rel in releases:
-        if rel.get("draft") or rel.get("prerelease"):
-            continue
-        # Installer-only releases carry no binaries and must not be offered.
-        if not any(a.get("name") == "wifi_feeder"
-                   for a in rel.get("assets", [])):
-            continue
-        latest = rel.get("tag_name")
-        break
-
-    data = {"latest": latest, "reachable": True,
+    data = {"latest": latest, "reachable": True, "source": source,
             "available": bool(latest
                               and _version_tuple(latest) > _version_tuple(current))}
     with _update_lock:
